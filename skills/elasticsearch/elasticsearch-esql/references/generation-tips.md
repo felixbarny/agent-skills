@@ -494,7 +494,8 @@ TS metrics-tsds
 | STATS request_rate = SUM(RATE(requests)) BY TBUCKET(1 hour), host
 ```
 
-For gauge fields, use `AVG()` or `MAX()` as the outer function:
+For **numeric gauge** fields, use `AVG()` or `MAX()` as the outer function (`AVG_OVER_TIME` is fine for gauges —
+not for histogram fields; see tip 4):
 
 ```esql
 TS metrics-tsds
@@ -502,6 +503,39 @@ TS metrics-tsds
 ```
 
 See [Time Series Queries](time-series-queries.md) for the full inner/outer aggregation model.
+
+**4. Histogram fields (OTel metrics):** OpenTelemetry histogram metrics (`jvm.gc.duration`,
+`metrics.transaction.duration.histogram`, etc.) are stored as `histogram` or `exponential_histogram`. For a candidate
+metric, check with `TS metrics-* | METRICS_INFO | WHERE metric_name == "..."` (9.4+) and keep
+`metric_name`, `data_stream`, `field_type`, `metric_type` — not mappings/field caps. The same metric can appear on
+multiple streams with different `field_type` values. If it is a histogram type (`metric_type` is often `histogram`),
+values **merge by default** — use `SUM`/`AVG`/`PERCENTILE`/…, not `*_OVER_TIME` (even when `*_OVER_TIME` succeeds on
+`exponential_histogram`).
+
+**When to cast:** Omit the cast if every targeted stream is `exponential_histogram`. The cast is **required** if any
+targeted stream is plain `histogram` (even alone), if `METRICS_INFO` shows mixed types for the same metric, or if a
+query fails with a type / incompatible-types error mentioning `histogram`. Default to `::exponential_histogram` (not
+`TO_TDIGEST()`); `::tdigest` is only for known T-Digest-only streams when mid-percentile fidelity matters. Do not cast
+preemptively on pure `exponential_histogram` data.
+
+```esql
+// WRONG — *_OVER_TIME is the wrong shape for histogram metrics (even if it succeeds)
+TS metrics-* | STATS SUM(SUM_OVER_TIME(metrics.transaction.duration.histogram)) BY TBUCKET(1 hour)
+
+// CORRECT — pure exponential_histogram: no cast
+TS metrics-transaction.exphist.otel-default
+| STATS SUM(metrics.transaction.duration.histogram) BY TBUCKET(1 hour)
+
+// CORRECT — plain histogram present or mixed streams: cast
+TS metrics-*
+| STATS SUM(metrics.transaction.duration.histogram::exponential_histogram) BY TBUCKET(1 hour)
+```
+
+Natural-language trap: “average over time” / “avg duration” on a histogram metric means `AVG(field)` (or
+`AVG(field::exponential_histogram)` when casting), optionally `BY TBUCKET(...)` — **not** `AVG_OVER_TIME`.
+
+Do not parse histogram JSON with `TO_STRING`/`REPLACE` regex or use `TO_TDIGEST()` when a cast (or no cast) works.
+See [Histogram Metrics](time-series-queries.md#histogram-metrics-opentelemetry) for more detail.
 
 **Version status:** `TS`, `TBUCKET`, the new `WITHOUT(...)` grouping function, the new `METRICS_INFO` / `TS_INFO`
 discovery commands, and **all** time series aggregation functions are **GA since 9.4** — including the 9.2-introduced

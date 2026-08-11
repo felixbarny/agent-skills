@@ -18,6 +18,7 @@ Elasticsearch 9.2+.
 
 - [TS Source Command](#ts-source-command)
 - [Inner/Outer Aggregation Paradigm](#innerouter-aggregation-paradigm)
+- [Histogram Metrics (OpenTelemetry)](#histogram-metrics-opentelemetry)
 - [Time Series Aggregation Functions](#time-series-aggregation-functions)
 - [TBUCKET Grouping Function](#tbucket-grouping-function)
 - [WITHOUT Grouping Function](#without-grouping-function)
@@ -80,12 +81,20 @@ A single host can map to multiple underlying time series. The outer `SUM` combin
 value per host per bucket. Use `SUM` as the outer function for counters (rates are additive). Use `AVG` or `MAX` for
 gauges depending on intent.
 
-If the inner function is omitted, `LAST_OVER_TIME()` is assumed implicitly:
+If the inner function is omitted, the default inner aggregation depends on the field type:
+
+- **Numeric and gauge fields** — `LAST_OVER_TIME()` is assumed implicitly.
+- **`histogram` and `exponential_histogram` fields** — histograms are **merged** across the time window (not
+  `LAST_OVER_TIME`). Use standard aggregations like `SUM`, `AVG`, and `PERCENTILE` directly — see
+  [Histogram Metrics (OpenTelemetry)](#histogram-metrics-opentelemetry).
 
 ```esql
-// These two queries are equivalent
+// Numeric gauge — equivalent queries
 TS metrics | STATS AVG(memory_usage)
 TS metrics | STATS AVG(LAST_OVER_TIME(memory_usage))
+
+// Histogram — merges distributions per time series, then aggregates across series
+TS metrics-* | STATS SUM(jvm.gc.duration) BY TBUCKET(1 hour)
 ```
 
 Since 9.3 (preview), use a time series function directly without an outer aggregation to get one value per time series
@@ -105,6 +114,68 @@ Nesting two time series functions is **not allowed** and causes an error:
 // INVALID -- nested time series functions
 TS metrics | STATS AVG_OVER_TIME(RATE(memory_usage))
 ```
+
+---
+
+## Histogram Metrics (OpenTelemetry)
+
+OpenTelemetry histogram metrics (e.g. `jvm.gc.duration`, `gen_ai.client.token.usage`,
+`metrics.transaction.duration.histogram`) are stored as `histogram` or `exponential_histogram` depending on the
+ingestion path. `metric_type` is often `histogram` (not `gauge`/`counter`).
+
+**Discovery:** For a candidate metric, use `METRICS_INFO` (9.4+) — it is authoritative for `metric_name`,
+`data_stream`, `field_type`, and `metric_type`. Do not use mappings or field caps. The same metric name can appear on
+multiple data streams with different `field_type` values (e.g. elasticsearch-exporter → `histogram`, OTLP →
+`exponential_histogram`):
+
+```esql
+TS metrics-*
+| METRICS_INFO
+| WHERE metric_name == "metrics.transaction.duration.histogram"
+    OR metric_name LIKE "*transaction.duration*"
+| KEEP metric_name, data_stream, field_type, metric_type
+| SORT data_stream
+```
+
+If `field_type` is `histogram` or `exponential_histogram`, the default inner aggregation is **histogram merge** — use
+standard aggregations (`SUM` / `AVG` / `COUNT` / `MIN` / `MAX` / `MEDIAN` / `PERCENTILE`) directly. Do **not** use
+`*_OVER_TIME` (plain `histogram` rejects it; `exponential_histogram` may accept it — still the wrong shape).
+
+**When to cast:** `TS` histogram merge accepts `exponential_histogram` or `tdigest`, not plain `histogram`. Decide
+from `METRICS_INFO` (or from a type error) — do not cast by default on every histogram metric.
+
+| `METRICS_INFO.field_type` for the streams you query | Cast? |
+| --------------------------------------------------- | ----- |
+| only `exponential_histogram` | Omit the cast |
+| any `histogram` (alone **or** mixed with `exponential_histogram`) | Required: `::exponential_histogram` |
+| type / incompatible-types / ambiguities error mentioning `histogram` | Add `::exponential_histogram` and retry |
+
+The cast converts plain `histogram` on the fly and is a no-op for `exponential_histogram`. Prefer it over
+`TO_TDIGEST()`.
+
+```esql
+// WRONG — *_OVER_TIME is the wrong shape for histogram metrics (even if it succeeds)
+TS metrics-* | STATS SUM(SUM_OVER_TIME(metrics.transaction.duration.histogram)) BY TBUCKET(1 hour)
+
+// CORRECT — pure exponential_histogram stream: no cast
+TS metrics-transaction.exphist.otel-default
+| STATS SUM(metrics.transaction.duration.histogram) BY TBUCKET(1 hour)
+
+// CORRECT — plain histogram present (single stream or mixed via metrics-*): cast
+TS metrics-*
+| STATS SUM(metrics.transaction.duration.histogram::exponential_histogram) BY TBUCKET(1 hour)
+
+// Percentiles when combining mixed streams
+TS metrics-*
+| STATS p99 = PERCENTILE(metrics.transaction.duration.histogram::exponential_histogram, 99)
+  BY TBUCKET(5 minute), attributes.transaction.name
+```
+
+`SUM` totals histogram values (sum of observations); use `PERCENTILE`/`MEDIAN`/`AVG` for latency-style questions.
+Prefer the histogram metric from `METRICS_INFO` over a companion `*.summary` / `aggregate_metric_double` field that may
+appear in `schema` but not in the metric catalogue — unless the user asks for that summary metric specifically. Do
+**not** fall back to `*_OVER_TIME`, `TO_STRING`/`REPLACE` JSON parsing, or `TO_TDIGEST()`. Background:
+[OTel histogram metrics in ES\|QL](https://www.elastic.co/search-labs/blog/otel-histogram-metrics-esql).
 
 ---
 
@@ -332,7 +403,7 @@ metrics exist in this stream?" and "what dimensions apply to metric X?".
 - `data_stream` — multi-valued when several streams align on unit/metric_type/field_type
 - `unit` — declared unit; may be `null` or multi-valued
 - `metric_type` — `counter`, `gauge`, etc.
-- `field_type` — `long`, `double`, `integer`, etc.
+- `field_type` — Elasticsearch field type (`long`, `double`, `histogram`, `exponential_histogram`, …)
 - `dimension_fields` — union of dimension field names across the series for the metric
 
 ```esql
@@ -352,6 +423,12 @@ TS k8s
 | METRICS_INFO
 | STATS metric_count = COUNT(*) BY metric_type
 | SORT metric_type
+
+// Check field_type for a candidate metric (histogram vs numeric)
+TS k8s
+| METRICS_INFO
+| WHERE metric_name == "jvm.gc.duration"
+| KEEP metric_name, data_stream, field_type, metric_type
 
 // Find metrics whose name matches a pattern
 TS k8s
@@ -595,6 +672,9 @@ smaller and larger than the bucket interval for different metrics in the same qu
   outer function.
 - **Avoid mixing metrics with different dimensions** in one query. If `foo` and `bar` have different dimension values,
   `SUM(RATE(foo)) + SUM(RATE(bar))` may produce nulls for mismatched dimensions.
+- **For OTel histogram metrics**, use standard aggregations (no `*_OVER_TIME`); cast with
+  `::exponential_histogram` when plain `histogram` is present, types are mixed, or a type error occurs — see
+  [Histogram Metrics (OpenTelemetry)](#histogram-metrics-opentelemetry).
 
 ## References
 
@@ -606,3 +686,5 @@ smaller and larger than the bucket interval for different metrics in the same qu
 - [TBUCKET Function](https://www.elastic.co/docs/reference/query-languages/esql/functions-operators/grouping-functions/tbucket)
 - [TRANGE Function](https://www.elastic.co/docs/reference/query-languages/esql/functions-operators/date-time-functions/trange)
 - [Time Series Data Streams (TSDS)](https://www.elastic.co/docs/manage-data/data-store/data-streams/time-series-data-stream-tsds)
+- [OTel histogram metrics in ES\|QL](https://www.elastic.co/search-labs/blog/otel-histogram-metrics-esql) — exponential
+  histogram support, `::exponential_histogram` casts, and query patterns

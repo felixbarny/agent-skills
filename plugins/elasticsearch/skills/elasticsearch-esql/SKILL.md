@@ -121,12 +121,14 @@ node scripts/esql.js test
    ```
 
    For TSDS indices on 9.4+, prefer the in-language discovery commands `METRICS_INFO` and `TS_INFO` (both GA) over
-   inspecting mappings — they enumerate the metric catalogue and the dimension labels of each time series directly. Both
-   must follow `TS` and must precede `STATS`/`SORT`/`LIMIT`. See
+   inspecting mappings — they enumerate the metric catalogue (`metric_name`, `data_stream`, `field_type`,
+   `metric_type`) and the dimension labels of each time series. Use `schema` for index mode / data-stream name when
+   needed, but treat `METRICS_INFO` as authoritative for metric field types (including `histogram` /
+   `exponential_histogram`). Both commands must follow `TS` and must precede `STATS`/`SORT`/`LIMIT`. See
    [Time Series Queries](references/time-series-queries.md#metric-and-time-series-discovery).
 
    ```bash
-   node scripts/esql.js raw "TS metrics-tsds | METRICS_INFO | SORT metric_name" --tsv
+   node scripts/esql.js raw "TS metrics-* | METRICS_INFO | WHERE metric_name LIKE \"*duration*\" | KEEP metric_name, data_stream, field_type, metric_type | SORT metric_name" --tsv
    node scripts/esql.js raw "TS metrics-tsds | TS_INFO | KEEP metric_name, dimensions | SORT metric_name" --tsv
    ```
 
@@ -146,7 +148,8 @@ node scripts/esql.js test
    - [Generation Tips](references/generation-tips.md) - key patterns (TS/TBUCKET/RATE, per-agg WHERE, LOOKUP JOIN,
      CIDR_MATCH), common templates, and ambiguity handling
    - [Time Series Queries](references/time-series-queries.md) - **read before any TS query**: inner/outer aggregation
-     model, TBUCKET syntax, RATE constraints
+     model, TBUCKET syntax, RATE constraints, OTel histogram handling (no `*_OVER_TIME`; cast when `histogram` is
+     present / mixed / type error — not for pure `exponential_histogram`)
    - [PROMQL Command](references/promql-command.md) — **read before any PROMQL query**: options, output schema,
      limitations, and `PROMQL` vs `TS` decision matrix (9.4+ preview)
    - [ES|QL Complete Reference](references/esql-reference.md) - full syntax for all commands and functions
@@ -163,9 +166,10 @@ node scripts/esql.js test
    - Add `WHERE` for filtering (use `TRANGE` for time ranges on 9.3+)
    - Use `EVAL` for computed fields
    - Use `STATS ... BY` for aggregations
-   - For time series metrics: `TS` with `SUM(RATE(...))` for counters, `AVG(...)` for gauges, and `TBUCKET(interval)`
-     for time bucketing — see the TS section in [Generation Tips](references/generation-tips.md) for the three critical
-     syntax rules
+   - For time series metrics: `TS` with `SUM(RATE(...))` for counters, `AVG(...)` for gauges, `SUM(field)` for OTel
+     histograms (`::exponential_histogram` when any stream is plain `histogram`, types are mixed, or a type error
+     occurs — not for pure `exponential_histogram`), and `TBUCKET(interval)` for time bucketing — see the TS section in
+     [Generation Tips](references/generation-tips.md) for the critical syntax rules
    - For detecting spikes, dips, or anomalies, use `CHANGE_POINT` after time-bucketed aggregation
    - Add `SORT` and `LIMIT` as needed
 
@@ -294,6 +298,10 @@ TS metrics-tsds
 TS metrics-tsds
 | STATS avg_cpu = AVG(cpu) BY service.name, bucket = TBUCKET(5 minutes)
 | SORT bucket
+
+// OTel histogram metric: SUM (merge) — no *_OVER_TIME; cast only if mixed types / type error
+TS metrics-*
+| STATS total_tokens = SUM(gen_ai.client.token.usage) BY TBUCKET(1 hour), gen_ai.request.model
 ```
 
 **Time series with PromQL syntax (9.4+ preview):** Use the `PROMQL` source command when the user explicitly asks for

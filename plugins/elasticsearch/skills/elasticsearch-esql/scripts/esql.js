@@ -559,7 +559,11 @@ async function main() {
             { name: "INLINE STATS", minVersion: [9, 2], status: major >= 9 && minor >= 3 ? "GA" : "Preview" },
             { name: "Multi-field JOIN", minVersion: [9, 2], status: "GA" },
             { name: "CHANGE_POINT", minVersion: [8, 19], status: major >= 9 && minor >= 2 ? "GA" : "Preview" },
-            { name: "TS command", minVersion: [9, 2], status: "Preview" },
+            {
+              name: "TS command",
+              minVersion: [9, 2],
+              status: major > 9 || (major === 9 && minor >= 4) ? "GA" : "Preview",
+            },
             { name: "FORK / FUSE", minVersion: [9, 1], status: "Preview" },
             { name: "COMPLETION", minVersion: [8, 19], status: "Preview" },
             { name: "SET directive", minVersion: [9, 3], status: "Preview" },
