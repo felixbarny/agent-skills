@@ -1014,11 +1014,13 @@ Takes no parameters.
 ```esql
 // List every metric in a TSDS, alphabetically
 TS k8s
+| WHERE TRANGE(15m)
 | METRICS_INFO
 | SORT metric_name
 
 // Narrow to metrics that have data matching a filter, then keep only key columns
 TS k8s
+| WHERE TRANGE(15m)
 | WHERE cluster == "prod"
 | METRICS_INFO
 | KEEP metric_name, metric_type
@@ -1026,12 +1028,14 @@ TS k8s
 
 // Count metrics by type
 TS k8s
+| WHERE TRANGE(15m)
 | METRICS_INFO
 | STATS metric_count = COUNT(*) BY metric_type
 | SORT metric_type
 
 // Find metrics matching a name pattern
 TS k8s
+| WHERE TRANGE(15m)
 | METRICS_INFO
 | WHERE metric_name LIKE "network.eth0*"
 | SORT metric_name
@@ -1069,11 +1073,13 @@ Takes no parameters.
 ```esql
 // Every (metric, time series) pair in a TSDS
 TS k8s
+| WHERE TRANGE(15m)
 | TS_INFO
 | SORT metric_name, dimensions
 
 // Restrict to series with data matching a filter, keep only key columns
 TS k8s
+| WHERE TRANGE(15m)
 | WHERE cluster == "prod"
 | TS_INFO
 | KEEP metric_name, dimensions
@@ -1081,18 +1087,21 @@ TS k8s
 
 // Filter by metadata after TS_INFO
 TS k8s
+| WHERE TRANGE(15m)
 | TS_INFO
 | WHERE metric_type == "gauge"
 | SORT metric_name, dimensions
 
 // Count distinct time series per metric
 TS k8s
+| WHERE TRANGE(15m)
 | TS_INFO
 | STATS series_count = COUNT(*) BY metric_name
 | SORT metric_name
 
 // Count distinct metrics per time series — useful to spot under- or over-reporting series
 TS k8s
+| WHERE TRANGE(15m)
 | TS_INFO
 | STATS metric_count = COUNT_DISTINCT(metric_name) BY dimensions
 | SORT dimensions
