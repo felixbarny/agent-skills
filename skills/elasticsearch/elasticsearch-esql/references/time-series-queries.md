@@ -214,7 +214,7 @@ For gauge metrics and general numeric fields (`double`, `integer`, `long`, `aggr
 | `MIN_OVER_TIME`            | Minimum value over the time window                 | 9.2 (preview) | GA (9.4) |
 | `MAX_OVER_TIME`            | Maximum value over the time window                 | 9.2 (preview) | GA (9.4) |
 | `FIRST_OVER_TIME`          | Earliest value by `@timestamp`                     | 9.2 (preview) | GA (9.4) |
-| `LAST_OVER_TIME`           | Latest value by `@timestamp` (implicit default)    | 9.2 (preview) | GA (9.4) |
+| `LAST_OVER_TIME`           | Latest value by `@timestamp` (implicit default for numeric/gauge) | 9.2 (preview) | GA (9.4) |
 | `COUNT_OVER_TIME`          | Count of values over the time window               | 9.2 (preview) | GA (9.4) |
 | `COUNT_DISTINCT_OVER_TIME` | Count of distinct values over the time window      | 9.2 (preview) | GA (9.4) |
 | `PERCENTILE_OVER_TIME`     | Percentile of values; takes `(field, percentile)`  | 9.3 (preview) | GA (9.4) |

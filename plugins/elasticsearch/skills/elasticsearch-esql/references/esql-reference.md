@@ -199,7 +199,9 @@ TS index_pattern [METADATA fields]
 
 - Enables time series aggregation functions (`RATE`, `AVG_OVER_TIME`, etc.) in the first `STATS` command
 - Time series functions are evaluated per time series first, then aggregated by group using an outer function
-- If no inner time series function is specified, `LAST_OVER_TIME()` is assumed implicitly
+- If no inner time series function is specified, the default depends on field type: `LAST_OVER_TIME()` for
+  numeric/gauge fields; histogram merge for `exponential_histogram`/`tdigest` (plain `histogram` needs a cast —
+  see [Histogram Metrics](time-series-queries.md#histogram-metrics))
 - Cannot be combined with `FORK` before `STATS` is applied
 - When the query has no `STATS`, `TS` returns rows sorted by `@timestamp` descending by default
 - When the first `STATS` after `TS` uses a **bare** time series function (not wrapped in an outer aggregation like
@@ -215,7 +217,7 @@ TS metrics
 | WHERE @timestamp >= NOW() - 1 hour
 | STATS SUM(RATE(search_requests)) BY TBUCKET(1 hour), host
 
-// Average of last memory usage values per time series (implicit LAST_OVER_TIME)
+// Numeric gauge — average of last values per time series (implicit LAST_OVER_TIME)
 TS metrics
 | STATS AVG(memory_usage)
 
@@ -1000,7 +1002,7 @@ Takes no parameters.
   unit/metric_type/field_type)
 - `unit` — declared unit from field mapping (e.g., `bytes`, `packets`); may be `null` or multi-valued
 - `metric_type` — `counter`, `gauge`, etc. (multi-valued when definitions differ across backing indices)
-- `field_type` — Elasticsearch field type (e.g., `long`, `double`, `integer`)
+- `field_type` — Elasticsearch field type (e.g., `long`, `double`, `histogram`, `exponential_histogram`, `tdigest`)
 - `dimension_fields` — union of dimension field names across all time series for that metric
 
 **Restrictions:**

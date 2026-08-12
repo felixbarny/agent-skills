@@ -215,7 +215,7 @@ series aggregation functions in this table — both the 9.2-introduced set and t
 | `MIN_OVER_TIME`            | 9.2 (preview) | GA (9.4) | Minimum value over time                         |
 | `MAX_OVER_TIME`            | 9.2 (preview) | GA (9.4) | Maximum value over time                         |
 | `FIRST_OVER_TIME`          | 9.2 (preview) | GA (9.4) | Earliest value by `@timestamp`                  |
-| `LAST_OVER_TIME`           | 9.2 (preview) | GA (9.4) | Latest value by `@timestamp` (implicit default) |
+| `LAST_OVER_TIME`           | 9.2 (preview) | GA (9.4) | Latest value by `@timestamp` (implicit default for numeric/gauge) |
 | `COUNT_OVER_TIME`          | 9.2 (preview) | GA (9.4) | Count of values over time                       |
 | `COUNT_DISTINCT_OVER_TIME` | 9.2 (preview) | GA (9.4) | Count of distinct values over time              |
 | `PRESENT_OVER_TIME`        | 9.2 (preview) | GA (9.4) | `true` if field has values in window            |

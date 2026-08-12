@@ -164,8 +164,9 @@ node scripts/esql.js test
    - Add `WHERE` for filtering (use `TRANGE` for time ranges on 9.3+)
    - Use `EVAL` for computed fields
    - Use `STATS ... BY` for aggregations
-   - For time series metrics: `TS` with `SUM(RATE(...))` for counters, `AVG(...)` for gauges, `SUM(field)` for
-     histogram metrics, and `TBUCKET(interval)` for time bucketing — see the TS section in
+   - For time series metrics: `TS` with `SUM(RATE(...))` for counters, `AVG(...)` for gauges, standard aggregations
+     (`SUM`, `AVG`, `PERCENTILE`, … — not `*_OVER_TIME`) for histogram metrics, and `TBUCKET(interval)` for time
+     bucketing — see the TS section in
      [Generation Tips](references/generation-tips.md) and
      [Histogram Metrics](references/time-series-queries.md#histogram-metrics)
    - For detecting spikes, dips, or anomalies, use `CHANGE_POINT` after time-bucketed aggregation
@@ -297,9 +298,9 @@ TS metrics-tsds
 | STATS avg_cpu = AVG(cpu) BY service.name, bucket = TBUCKET(5 minutes)
 | SORT bucket
 
-// Histogram metric: SUM (merge); cast rules in Generation Tips / Histogram Metrics
+// Histogram metric: standard aggregation (merge); cast rules in Generation Tips / Histogram Metrics
 TS metrics-*
-| STATS total_tokens = SUM(gen_ai.client.token.usage) BY TBUCKET(1 hour), gen_ai.request.model
+| STATS total_gc = SUM(jvm.gc.duration) BY TBUCKET(1 hour), service.name
 ```
 
 **Time series with PromQL syntax (9.4+ preview):** Use the `PROMQL` source command when the user explicitly asks for
