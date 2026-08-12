@@ -396,40 +396,36 @@ metrics exist in this stream?" and "what dimensions apply to metric X?".
 - `field_type` — Elasticsearch field type (`long`, `double`, `histogram`, `exponential_histogram`, `tdigest`, …)
 - `dimension_fields` — union of dimension field names across the series for the metric
 
-Always scope discovery with `TRANGE` (or another time filter) before `METRICS_INFO` so the catalogue is built from a
-bounded scan, not the full index history.
+Always scope discovery with `TRANGE` (or another time filter) before `METRICS_INFO` / `TS_INFO` so the catalogue is
+built from a bounded scan, not the full index history. Examples below omit `TRANGE` for brevity — add
+`| WHERE TRANGE(15m)` (or another range) after `TS` in real queries.
 
 ```esql
 // List every metric, alphabetically
 TS k8s
-| WHERE TRANGE(15m)
 | METRICS_INFO
 | SORT metric_name
 
 // Restrict to metrics that have data matching a filter
 TS k8s
-| WHERE TRANGE(15m)
 | WHERE cluster == "prod"
 | METRICS_INFO
 | SORT metric_name
 
 // Filter by metric type, count by it
 TS k8s
-| WHERE TRANGE(15m)
 | METRICS_INFO
 | STATS metric_count = COUNT(*) BY metric_type
 | SORT metric_type
 
 // Check field_type for a candidate metric (histogram vs numeric)
 TS k8s
-| WHERE TRANGE(15m)
 | METRICS_INFO
 | WHERE metric_name == "jvm.gc.duration"
 | KEEP metric_name, data_stream, field_type, metric_type
 
 // Find metrics whose name matches a pattern
 TS k8s
-| WHERE TRANGE(15m)
 | METRICS_INFO
 | WHERE metric_name LIKE "network.eth0*"
 | SORT metric_name
@@ -446,13 +442,11 @@ series. Useful for "which time series report this metric?" and "what label combi
 ```esql
 // Every (metric, time series) pair in the data stream
 TS k8s
-| WHERE TRANGE(15m)
 | TS_INFO
 | SORT metric_name, dimensions
 
 // Filter the underlying series before discovery
 TS k8s
-| WHERE TRANGE(15m)
 | WHERE cluster == "prod"
 | TS_INFO
 | KEEP metric_name, dimensions
@@ -460,21 +454,18 @@ TS k8s
 
 // Filter by metadata after TS_INFO (gauges only)
 TS k8s
-| WHERE TRANGE(15m)
 | TS_INFO
 | WHERE metric_type == "gauge"
 | SORT metric_name, dimensions
 
 // Count distinct time series per metric
 TS k8s
-| WHERE TRANGE(15m)
 | TS_INFO
 | STATS series_count = COUNT(*) BY metric_name
 | SORT metric_name
 
 // Count distinct metrics per time series — spot under- or over-reporting series
 TS k8s
-| WHERE TRANGE(15m)
 | TS_INFO
 | STATS metric_count = COUNT_DISTINCT(metric_name) BY dimensions
 | SORT dimensions
